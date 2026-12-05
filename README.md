@@ -12,7 +12,7 @@ npm run build
 npm run preview
 ```
 
-L'app separa l'anteprima Web Audio dal player notturno: il Worker genera localmente un WAV stereo di 90 secondi con giunzione morbida, che viene riprodotto da `<audio>` e può essere esportato. Le modifiche a mix, filtri ed EQ richiedono un nuovo render. Il volume iniziale è 18% e non c'è autoplay.
+L'app separa l'anteprima Web Audio dal player notturno. L'anteprima usa un generatore continuo in AudioWorklet: non è un campione loopato e i cambi di colore, pendenza, layer e volume vengono inviati al generatore con una transizione morbida, senza riavviare il flusso. Il Worker genera inoltre localmente un WAV stereo di 90 secondi con giunzione morbida, che viene riprodotto da `<audio>` e può essere esportato. Le modifiche a mix, filtri ed EQ richiedono un nuovo render del file notturno. Il volume iniziale è 18% e non c'è autoplay.
 
 Il colore è una scorciatoia per pendenze indicative: bianco 0, rosa −3, marrone −6, grigio −4, blu +3, viola +6 dB/oct. “Grigio” è trattato come curva percettiva approssimata (pendenza −4 dB/oct più EQ morbida sulle alte), non come semplice colore nominale. Il cursore continuo rende la combinazione Personalizzata quando si discosta dal preset.
 
