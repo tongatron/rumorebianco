@@ -18,7 +18,10 @@ Il colore è una scorciatoia per pendenze indicative: bianco 0, rosa −3, marro
 
 ## GitHub Pages
 
-Il progetto usa `base: './'`, URL relativi per manifest e Service Worker, ed è pronto per il workflow `.github/workflows/pages.yml`. Dopo aver creato il repo e impostato Pages su “GitHub Actions”, il push su `main` pubblica `dist`. Il nome/visibilità del repository e il push non sono stati scelti o eseguiti.
+Il progetto usa `base: './'`, URL relativi per manifest e Service Worker, ed è pubblicato tramite il workflow `.github/workflows/pages.yml` su `main`.
+
+- Repository: https://github.com/tongatron/rumorebianco
+- Demo: https://tongatron.org/rumorebianco/
 
 ## Limiti e collaudo
 
