@@ -16,7 +16,7 @@ L'app separa l'anteprima Web Audio dal player notturno. L'anteprima usa un gener
 
 Il volume master usa una curva percettiva esponenziale: l'1% non è l'1% della potenza precedente, ma viene attenuato molto di più per rendere utilizzabile la zona dei bassi volumi.
 
-Il colore è una scorciatoia per pendenze indicative: bianco 0, rosa −3, marrone −6, grigio −4, blu +3, viola +6 dB/oct. “Grigio” è trattato come curva percettiva approssimata (pendenza −4 dB/oct più EQ morbida sulle alte), non come semplice colore nominale. Il cursore continuo rende la combinazione Personalizzata quando si discosta dal preset.
+Il colore è una scorciatoia per pendenze indicative: bianco 0, rosa −3, marrone −6, grigio −4, blu +3, viola +6 dB/oct. Le pendenze sono approssimative. Anteprima e WAV usano lo stesso generatore, con filtri, equalizzatore e regolazione stereo. Il PAN bilancia ciascuno strato tra sinistra e destra. In mono il PAN è disabilitato. Il cursore continuo rende la combinazione Personalizzata quando si discosta dal preset.
 
 ## GitHub Pages
 

@@ -1,4 +1,56 @@
 import { describe, expect, it } from 'vitest';
 import { colorForSlope, effectiveSlope, renderWav, volumeGain } from './audio';
 import { defaultLayers, defaults } from './types';
-describe('audio model',()=>{it('maps colors and custom slopes',()=>{expect(effectiveSlope('pink',0)).toBe(-3);expect(colorForSlope(5)).toBe('violet');expect(colorForSlope(-5)).toBe('brown')});it('makes low volume settings perceptually quiet',()=>{expect(volumeGain(0)).toBe(0);expect(volumeGain(.01)).toBeLessThan(.001);expect(volumeGain(1)).toBe(1)});it('renders a valid stereo wav',()=>{const b=renderWav(defaultLayers,defaults,1,8000);expect(new TextDecoder().decode(b.slice(0,4))).toBe('RIFF');expect(new DataView(b).getUint16(22,true)).toBe(2);expect(b.byteLength).toBe(44+8000*2*2)});});
+describe('audio model', () => {
+  it('maps colors and custom slopes', () => {
+    expect(effectiveSlope('pink', 0)).toBe(-3);
+    expect(colorForSlope(5)).toBe('violet');
+    expect(colorForSlope(-5)).toBe('brown');
+  });
+  it('makes low volume settings perceptually quiet', () => {
+    expect(volumeGain(0)).toBe(0);
+    expect(volumeGain(0.01)).toBeLessThan(0.001);
+    expect(volumeGain(1)).toBe(1);
+  });
+  it('renders a valid stereo wav', () => {
+    const b = renderWav(defaultLayers, defaults, 1, 8000);
+    expect(new TextDecoder().decode(b.slice(0, 4))).toBe('RIFF');
+    expect(new DataView(b).getUint16(22, true)).toBe(2);
+    expect(b.byteLength).toBe(44 + 8000 * 2 * 2);
+  });
+});
+
+describe('stereo mix', () => {
+  function power(pan: number, stereo = true, width = 100) {
+    const wav = new DataView(
+      renderWav(
+        [{ ...defaultLayers[0], pan }],
+        { ...defaults, stereo, stereoWidth: width },
+        1,
+        8000,
+      ),
+    );
+    let l = 0,
+      r = 0,
+      difference = 0;
+    for (let i = 44; i < wav.byteLength; i += 4) {
+      const a = wav.getInt16(i, true),
+        b = wav.getInt16(i + 2, true);
+      l += a * a;
+      r += b * b;
+      difference += Math.abs(a - b);
+    }
+    return { l, r, difference };
+  }
+  it('balances each side according to pan', () => {
+    const left = power(-100),
+      right = power(100);
+    expect(left.l).toBeGreaterThan(5 * left.r);
+    expect(right.r).toBeGreaterThan(5 * right.l);
+  });
+  it('outputs identical channels in mono or at zero width', () => {
+    expect(power(50, false).difference).toBe(0);
+    expect(power(-50, true, 0).difference).toBe(0);
+    expect(power(0).difference).toBeGreaterThan(0);
+  });
+});

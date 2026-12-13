@@ -1,32 +1,720 @@
+import workletUrl from './noise-worklet.ts?worker&url';
 import { useEffect, useRef, useState } from 'react';
 import { effectiveSlope, isCustom } from './audio';
 import { colorNames, defaults, defaultLayers } from './types';
 import type { Color, Layer, Preset, Settings } from './types';
 
-const colors: Color[]=['white','pink','brown','gray','blue','violet'];
-const fmt=(n:number,u='')=>`${Number.isInteger(n)?n:n.toFixed(1)}${u}`;
-function Slider({label,value,min,max,step=1,onChange,unit='' }:{label:string;value:number;min:number;max:number;step?:number;onChange:(n:number)=>void;unit?:string}){return <label className="slider"><span>{label}<b>{fmt(value,unit)}</b></span><input type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(+e.target.value)}/></label>}
+const colors: Color[] = ['white', 'pink', 'brown', 'gray', 'blue', 'violet'];
+const fmt = (n: number, u = '') =>
+  `${Number.isInteger(n) ? n : n.toFixed(1)}${u}`;
+function Slider({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  onChange,
+  unit = '',
+  hint,
+  display,
+  disabled,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (n: number) => void;
+  unit?: string;
+  hint?: string;
+  display?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="slider">
+      <span>
+        {label}
+        <b>{display ?? fmt(value, unit)}</b>
+      </span>
+      <input
+        type="range"
+        disabled={disabled}
+        aria-label={label}
+        aria-valuetext={display ?? fmt(value, unit)}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(+e.target.value)}
+      />
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
 
-export function App(){
- const [layers,setLayers]=useState<Layer[]>(()=>JSON.parse(localStorage.getItem('rumore.layers')||'null')||defaultLayers); const [settings,setSettings]=useState<Settings>(()=>({...defaults,...JSON.parse(localStorage.getItem('rumore.settings')||'{}')})); const [advanced,setAdvanced]=useState(false); const [showControls,setShowControls]=useState(false); const [playing,setPlaying]=useState(false); const [night,setNight]=useState(false); const [status,setStatus]=useState('Anteprima pronta'); const [audioUrl,setAudioUrl]=useState(''); const [presets,setPresets]=useState<Preset[]>(()=>JSON.parse(localStorage.getItem('rumore.presets')||'[]')); const audio=useRef<HTMLAudioElement>(null); const ctx=useRef<AudioContext|undefined>(undefined); const previewNode=useRef<AudioWorkletNode|undefined>(undefined); const timerRef=useRef<number|undefined>(undefined);
- const active=layers.find(l=>!l.muted) || layers[0]; const custom=isCustom(active.color,settings.spectralSlope);
- useEffect(()=>{localStorage.setItem('rumore.layers',JSON.stringify(layers));localStorage.setItem('rumore.settings',JSON.stringify(settings));},[layers,settings]);
- useEffect(()=>{window.clearTimeout(timerRef.current); if(!night||settings.timer===null||!audio.current)return; timerRef.current=window.setTimeout(()=>{const player=audio.current;if(!player)return; const total=Math.max(0,settings.fade*60*1000), start=Date.now(), initial=player.volume; if(!total){player.pause();setNight(false);return;} const tick=window.setInterval(()=>{const p=Math.min(1,(Date.now()-start)/total);player.volume=initial*(1-p);if(p>=1){window.clearInterval(tick);player.pause();setNight(false);player.volume=initial;}},1000);},settings.timer*60*1000); return()=>window.clearTimeout(timerRef.current);},[night,settings.timer,settings.fade]);
- useEffect(()=>{if(playing) previewNode.current?.port.postMessage({layers,settings});},[layers,settings,playing]);
- const updateSettings=(p:Partial<Settings>)=>setSettings(s=>({...s,...p}));
- const preview=async()=>{ if(playing){previewNode.current?.disconnect();previewNode.current=undefined;setPlaying(false);setStatus('Anteprima pronta');return;} const AC=window.AudioContext||((window as any).webkitAudioContext); if(!AC){setStatus('Web Audio non supportato da questo browser');return;} if(!ctx.current)ctx.current=new AC(); const c=ctx.current; try{await c.audioWorklet.addModule(`${import.meta.env.BASE_URL}noise-worklet.js`);}catch{setStatus('Generatore audio non disponibile');return;} const n=new AudioWorkletNode(c,'rumore-noise',{outputChannelCount:[2]}); n.port.postMessage({layers,settings}); n.connect(c.destination); await c.resume(); previewNode.current=n;setPlaying(true);setStatus('Generatore continuo in riproduzione'); };
- const render=()=>{setStatus('Preparazione del file locale…'); const w=new Worker(new URL('./render.worker.ts',import.meta.url),{type:'module'});w.onmessage=e=>{const url=URL.createObjectURL(new Blob([e.data],{type:'audio/wav'}));setAudioUrl(url);setStatus('File pronto · le modifiche a mix, filtri ed EQ richiedono un nuovo render');w.terminate();};w.postMessage({layers,settings,seconds:90});};
- const startNight=()=>{if(!audioUrl){render();setStatus('Preparo il loop: premi di nuovo Avvia dopo il completamento');return;} if(audio.current){audio.current.src=audioUrl;audio.current.loop=true; audio.current.play();setNight(true);setStatus('Riproduzione notturna attiva'); if('mediaSession' in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:'Rumore personalizzato',artist:'Rumore bianco'});navigator.mediaSession.setActionHandler('play',()=>audio.current?.play());navigator.mediaSession.setActionHandler('pause',()=>audio.current?.pause());}}};
- const save=()=>{const name=prompt('Nome del preset','Notte morbida');if(!name)return;const next=[...presets,{name,layers,settings,updated:new Date().toISOString()}];setPresets(next);localStorage.setItem('rumore.presets',JSON.stringify(next));};
- const reset=()=>{setLayers(defaultLayers);setSettings(defaults);setStatus('Valori iniziali ripristinati');};
- const exportJson=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({layers,settings},null,2)],{type:'application/json'}));a.download='rumore-preset.json';a.click();};
- const importJson=(e:React.ChangeEvent<HTMLInputElement>)=>{const f=e.target.files?.[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const x=JSON.parse(String(r.result));setLayers(x.layers);setSettings(x.settings);setStatus('Preset importato')}catch{setStatus('JSON non valido')}};r.readAsText(f)};
- return <main><header><div><h1>Rumore Bianco</h1></div><button className="icon" onClick={()=>setShowControls(!showControls)} aria-label={showControls?'Nascondi controlli':'Apri controlli'}>{showControls?'Chiudi':'Controlli'}</button></header>
- <section className="hero"><div className={`orb ${active.color} ${playing?'pulse':''}`}><span>{playing?'STOP':'ASCOLTA'}</span></div><div className="quick-colors" aria-label="Scegli colore">{colors.map(c=><button key={c} className={`color-dot ${active.color===c?'selected':''} ${c}`} onClick={()=>setLayers(ls=>ls.map(l=>l.id===active.id?{...l,color:c}:l))} aria-label={colorNames[c]} title={colorNames[c]}/>)}</div><p className="muted">{status}</p><button className="primary" onClick={preview}>{playing?'Ferma anteprima':'Avvia anteprima'}</button></section>
- {showControls&&<div className="controls"><section className="card"><div className="section-title"><div><span className="kicker">COLORE DEL SUONO</span><h2>{colorNames[active.color]} {custom&&<small>· Personalizzato</small>}</h2></div><div className="control-actions"><span className="pill">{fmt(effectiveSlope(active.color,settings.spectralSlope),' dB/oct')}</span><button className="text-button" onClick={()=>setAdvanced(!advanced)}>{advanced?'Base':'Avanzati'}</button></div></div><div className="chips">{colors.map(c=><button key={c} className={active.color===c?'selected':''} onClick={()=>setLayers(ls=>ls.map(l=>l.id===active.id?{...l,color:c}:l))}>{colorNames[c]}</button>)}</div><Slider label="Pendenza spettrale" value={settings.spectralSlope} min={-6} max={6} step={.5} unit=" dB/oct" onChange={v=>updateSettings({spectralSlope:v})}/><p className="hint">Il grigio usa un’approssimazione percettiva: pendenza −4 dB/oct + equalizzazione dolce sulle alte, non è un semplice valore.</p></section>
- <section className="card"><div className="section-title"><div><span className="kicker">MIXER</span><h2>{layers.length} {layers.length===1?'strato':'strati'}</h2></div><button className="text-button" disabled={layers.length>=3} onClick={()=>setLayers([...layers,{id:Date.now(),color:'brown',level:.5,pan:0,muted:false}])}>+ Aggiungi</button></div>{layers.map(l=><div className="layer" key={l.id}><button className={`mute ${l.muted?'on':''}`} onClick={()=>setLayers(ls=>ls.map(x=>x.id===l.id?{...x,muted:!x.muted}:x))}>{l.muted?'OFF':'ON'}</button><div className="layer-main"><b>{colorNames[l.color]}</b><span>{fmt(l.level*100,'%')} · pan {fmt(l.pan)}</span><input type="range" min="0" max="1" step=".01" value={l.level} onChange={e=>setLayers(ls=>ls.map(x=>x.id===l.id?{...x,level:+e.target.value}:x))}/><input type="range" min="-100" max="100" value={l.pan} onChange={e=>setLayers(ls=>ls.map(x=>x.id===l.id?{...x,pan:+e.target.value}:x))}/></div></div>)}<Slider label="Volume master" value={settings.master*100} min={0} max={100} unit="%" onChange={v=>updateSettings({master:v/100})}/></section>
- <section className="card night"><span className="kicker">RIPRODUZIONE NOTTURNA</span><h2>Pronta per la notte?</h2><p className="muted">Loop WAV di 90 secondi, senza AudioContext. Parte solo dopo un tocco.</p><div className="night-row"><button className="primary" onClick={startNight}>{night?'In riproduzione':'Prepara e avvia'}</button>{audioUrl&&<a className="secondary" href={audioUrl} download="rumore-notturno.wav">Esporta WAV</a>}</div><p className="hint">Timer e dissolvenza sono configurabili, ma il comportamento in background su iOS è NON VERIFICATO: non considerarlo affidabile senza prova su iPhone.</p></section>
- {advanced&&<section className="card advanced"><div className="section-title"><div><span className="kicker">CONTROLLI AVANZATI</span><h2>Modella il mix</h2></div><button className="text-button" onClick={reset}>Ripristina</button></div><Slider label="Passa-alto" value={settings.highpass} min={20} max={2000} unit=" Hz" onChange={v=>updateSettings({highpass:v})}/><Slider label="Passa-basso" value={settings.lowpass} min={1000} max={20000} unit=" Hz" onChange={v=>updateSettings({lowpass:v})}/><Slider label="Risonanza" value={settings.resonance} min={0} max={2} step={.1} unit=" Q" onChange={v=>updateSettings({resonance:v})}/><div className="eq"><h3>EQ a tre bande</h3>{settings.eq.map((v,i)=><Slider key={i} label={['Bassi','Medi','Alti'][i]} value={v} min={-12} max={12} unit=" dB" onChange={n=>updateSettings({eq:settings.eq.map((x,j)=>j===i?n:x) as [number,number,number]})}/>)}</div><label className="switchline">Stereo <input type="checkbox" checked={settings.stereo} onChange={e=>updateSettings({stereo:e.target.checked})}/></label><Slider label="Ampiezza stereo" value={settings.stereoWidth} min={0} max={100} unit="%" onChange={v=>updateSettings({stereoWidth:v})}/><div className="timer"><b>Durata</b><div>{[null,30,60,120,240,480].map(t=><button key={String(t)} className={settings.timer===t?'selected':''} onClick={()=>updateSettings({timer:t})}>{t?`${t/60}h`: 'Notte intera'}</button>)}</div><Slider label="Dissolvenza finale" value={settings.fade} min={0} max={60} unit=" min" onChange={v=>updateSettings({fade:v})}/></div></section>}
- <section className="card tools"><div className="section-title"><div><span className="kicker">PRESET LOCALI</span><h2>Salva la tua notte</h2></div><button className="primary small" onClick={save}>Salva preset</button></div>{presets.length>0&&<select onChange={e=>{const p=presets[+e.target.value];if(p){setLayers(p.layers);setSettings(p.settings)}}}><option>Ripristina un preset…</option>{presets.map((p,i)=><option key={i} value={i}>{p.name}</option>)}</select>}<div className="actions"><button className="secondary" onClick={exportJson}>Esporta JSON</button><label className="secondary">Importa JSON<input type="file" accept="application/json" onChange={importJson}/></label></div></section></div>}
- <footer>Audio generato localmente · nessun account · nessun analytics</footer><audio ref={audio} controls className="audio" onEnded={()=>setNight(false)}/></main>;
+export function App() {
+  const [layers, setLayers] = useState<Layer[]>(
+    () =>
+      JSON.parse(localStorage.getItem('rumore.layers') || 'null') ||
+      defaultLayers,
+  );
+  const [settings, setSettings] = useState<Settings>(() => ({
+    ...defaults,
+    ...JSON.parse(localStorage.getItem('rumore.settings') || '{}'),
+  }));
+  const [advanced, setAdvanced] = useState(false);
+  const [showControls, setShowControls] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [night, setNight] = useState(false);
+  const [status, setStatus] = useState('Anteprima pronta');
+  const [audioUrl, setAudioUrl] = useState('');
+  const [presets, setPresets] = useState<Preset[]>(() =>
+    JSON.parse(localStorage.getItem('rumore.presets') || '[]'),
+  );
+  const audio = useRef<HTMLAudioElement>(null);
+  const ctx = useRef<AudioContext | undefined>(undefined);
+  const previewNode = useRef<AudioWorkletNode | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [rendering, setRendering] = useState(false);
+  const audible = playing || night;
+  const stereo = settings.stereo && settings.stereoWidth > 0;
+  const patchLayer = (id: number, patch: Partial<Layer>) =>
+    setLayers((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  const controls = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showControls) controls.current?.scrollIntoView({ block: 'start' });
+  }, [showControls]);
+  const active = layers.find((l) => !l.muted) || layers[0];
+  const custom = isCustom(active.color, settings.spectralSlope);
+  useEffect(() => {
+    localStorage.setItem('rumore.layers', JSON.stringify(layers));
+    localStorage.setItem('rumore.settings', JSON.stringify(settings));
+  }, [layers, settings]);
+  useEffect(() => {
+    const player = audio.current;
+    if (!night || settings.timer === null || !player) return;
+    const initial = player.volume,
+      end = Date.now() + settings.timer * 60000,
+      fade = Math.min(settings.timer, settings.fade) * 60000;
+    const tick = window.setInterval(() => {
+      const left = end - Date.now();
+      if (left <= 0) {
+        player.pause();
+        window.clearInterval(tick);
+      } else if (left < fade) player.volume = (initial * left) / fade;
+    }, 1000);
+    return () => {
+      window.clearInterval(tick);
+      player.volume = initial;
+    };
+  }, [night, settings.timer, settings.fade]);
+  const mixKey = JSON.stringify([
+    layers,
+    { ...settings, timer: null, fade: null },
+  ]);
+  useEffect(() => {
+    setAudioUrl('');
+    setRendering(false);
+    return () => worker.current?.terminate();
+  }, [mixKey]);
+  useEffect(
+    () => () => {
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+    },
+    [audioUrl],
+  );
+  const worker = useRef<Worker | null>(null);
+  useEffect(() => {
+    if (playing) previewNode.current?.port.postMessage({ layers, settings });
+  }, [layers, settings, playing]);
+  const updateSettings = (p: Partial<Settings>) =>
+    setSettings((s) => ({ ...s, ...p }));
+  const stopPreview = () => {
+    previewNode.current?.port.postMessage({ stop: true });
+    previewNode.current?.disconnect();
+    previewNode.current = undefined;
+    setPlaying(false);
+    setStatus('Anteprima pronta');
+  };
+  const preview = async () => {
+    if (night) {
+      audio.current?.pause();
+      return;
+    }
+    if (playing) {
+      stopPreview();
+      return;
+    }
+    setBusy(true);
+    try {
+      const c = (ctx.current ??= new AudioContext());
+      await c.resume();
+      await c.audioWorklet.addModule(workletUrl);
+      const n = new AudioWorkletNode(c, 'rumore-noise', {
+        outputChannelCount: [2],
+      });
+      n.port.postMessage({ layers, settings });
+      n.connect(c.destination);
+      previewNode.current = n;
+      setPlaying(true);
+    } catch {
+      setStatus('Anteprima non disponibile in questo browser');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const startNight = async () => {
+    if (night) {
+      audio.current?.pause();
+      return;
+    }
+    if (!audioUrl) {
+      setRendering(true);
+      const w = (worker.current = new Worker(
+        new URL('./render.worker.ts', import.meta.url),
+        { type: 'module' },
+      ));
+      w.onmessage = (e) => {
+        setAudioUrl(
+          URL.createObjectURL(new Blob([e.data], { type: 'audio/wav' })),
+        );
+        setRendering(false);
+        w.terminate();
+      };
+      w.onerror = () => {
+        setStatus('Preparazione WAV non riuscita');
+        setRendering(false);
+        w.terminate();
+      };
+      w.postMessage({ layers, settings, seconds: 90 });
+      return;
+    }
+    try {
+      await audio.current?.play();
+    } catch {
+      setStatus('Tocca di nuovo Avvia per riprovare');
+    }
+  };
+  const save = () => {
+    const name = prompt('Nome del preset', 'Notte morbida');
+    if (!name) return;
+    const next = [
+      ...presets,
+      { name, layers, settings, updated: new Date().toISOString() },
+    ];
+    setPresets(next);
+    localStorage.setItem('rumore.presets', JSON.stringify(next));
+  };
+  const reset = () => {
+    setLayers(defaultLayers);
+    setSettings(defaults);
+    setStatus('Valori iniziali ripristinati');
+  };
+  const exportJson = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify({ layers, settings }, null, 2)], {
+        type: 'application/json',
+      }),
+    );
+    a.download = 'rumore-preset.json';
+    a.click();
+  };
+  const importJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const x = JSON.parse(String(r.result));
+        if (
+          !Array.isArray(x.layers) ||
+          !x.layers.length ||
+          x.layers.length > 3 ||
+          !x.layers.every(
+            (l: Layer) =>
+              colors.includes(l.color) &&
+              Number.isFinite(l.level) &&
+              Number.isFinite(l.pan),
+          ) ||
+          !x.settings ||
+          !Array.isArray(x.settings.eq) ||
+          x.settings.eq.length !== 3 ||
+          !x.settings.eq.every(Number.isFinite)
+        )
+          throw new Error();
+        setLayers(x.layers);
+        setSettings({ ...defaults, ...x.settings });
+        setStatus('Preset importato');
+      } catch {
+        setStatus('JSON non valido');
+      }
+    };
+    r.readAsText(f);
+  };
+  return (
+    <main>
+      <header>
+        <div>
+          <h1>Rumore Bianco</h1>
+        </div>
+        {showControls && (
+          <button className="icon listen" disabled={busy} onClick={preview}>
+            {audible ? '■ Ferma' : '▶ Ascolta'}
+          </button>
+        )}
+        <button
+          className="icon"
+          aria-expanded={showControls}
+          onClick={() => {
+            if (showControls) window.scrollTo(0, 0);
+            setShowControls(!showControls);
+          }}
+          aria-label={showControls ? 'Nascondi controlli' : 'Apri controlli'}
+        >
+          {showControls ? 'Chiudi' : 'Controlli'}
+        </button>
+      </header>
+      <section className="hero">
+        <button
+          disabled={busy}
+          onClick={preview}
+          className={`orb ${active.color} ${audible ? 'pulse' : ''}`}
+          aria-label={
+            night
+              ? 'Ferma riproduzione notturna'
+              : playing
+                ? 'Ferma anteprima'
+                : 'Avvia anteprima'
+          }
+        >
+          <svg
+            width="48"
+            height="48"
+            viewBox="0 0 48 48"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            {audible ? (
+              <rect x="12" y="12" width="24" height="24" rx="5" />
+            ) : (
+              <path d="M15 10 Q15 6 19 8 L42 22 Q45 24 42 26 L19 40 Q15 42 15 38Z" />
+            )}
+          </svg>
+        </button>
+        <h2>Rumore {colorNames[active.color].toLowerCase()}</h2>
+        <div className="quick-colors" aria-label="Scegli colore">
+          {colors.map((c) => (
+            <button
+              key={c}
+              className={`color-dot ${active.color === c ? 'selected' : ''} ${c}`}
+              onClick={() =>
+                setLayers((ls) =>
+                  ls.map((l) => (l.id === active.id ? { ...l, color: c } : l)),
+                )
+              }
+              aria-pressed={active.color === c}
+              aria-label={colorNames[c]}
+              title={colorNames[c]}
+            />
+          ))}
+        </div>
+        <p role="status" className="muted">
+          {night
+            ? 'Riproduzione notturna'
+            : playing
+              ? 'Anteprima in riproduzione'
+              : status}
+        </p>
+      </section>
+      {showControls && (
+        <div className="controls" ref={controls}>
+          <section className="card">
+            <div className="section-title">
+              <div>
+                <span className="kicker">COLORE DEL SUONO</span>
+                <h2>
+                  {colorNames[active.color]}{' '}
+                  {custom && <small>· Personalizzato</small>}
+                </h2>
+              </div>
+              <div className="control-actions">
+                <span className="pill">
+                  {fmt(
+                    effectiveSlope(active.color, settings.spectralSlope),
+                    ' dB/oct',
+                  )}
+                </span>
+              </div>
+            </div>
+            <div className="chips">
+              {colors.map((c) => (
+                <button
+                  key={c}
+                  className={active.color === c ? 'selected' : ''}
+                  onClick={() =>
+                    setLayers((ls) =>
+                      ls.map((l) =>
+                        l.id === active.id ? { ...l, color: c } : l,
+                      ),
+                    )
+                  }
+                >
+                  {colorNames[c]}
+                </button>
+              ))}
+            </div>
+            <Slider
+              label="Pendenza spettrale"
+              value={settings.spectralSlope}
+              min={-6}
+              max={6}
+              step={0.5}
+              unit=" dB/oct"
+              onChange={(v) => updateSettings({ spectralSlope: v })}
+            />
+            <p className="hint">
+              Regola tutti gli strati. Verso sinistra il suono diventa più cupo,
+              verso destra più brillante. A zero mantieni il timbro del colore
+              scelto.
+            </p>
+          </section>
+          <section className="card">
+            <div className="section-title">
+              <div>
+                <span className="kicker">MIXER</span>
+                <h2>
+                  {layers.length} {layers.length === 1 ? 'strato' : 'strati'}
+                </h2>
+              </div>
+              <button
+                className="text-button"
+                disabled={layers.length >= 3}
+                onClick={() =>
+                  setLayers([
+                    ...layers,
+                    {
+                      id: Date.now(),
+                      color: 'brown',
+                      level: 0.5,
+                      pan: 0,
+                      muted: false,
+                    },
+                  ])
+                }
+              >
+                + Aggiungi
+              </button>
+            </div>
+            {layers.map((l) => (
+              <div className="layer" key={l.id}>
+                <button
+                  className={`mute ${l.muted ? 'on' : ''}`}
+                  onClick={() =>
+                    setLayers((ls) =>
+                      ls.map((x) =>
+                        x.id === l.id ? { ...x, muted: !x.muted } : x,
+                      ),
+                    )
+                  }
+                >
+                  {l.muted ? 'OFF' : 'ON'}
+                </button>
+                <div className="layer-main">
+                  <div className="layer-heading">
+                    <select
+                      aria-label="Colore dello strato"
+                      value={l.color}
+                      onChange={(e) =>
+                        patchLayer(l.id, { color: e.target.value as Color })
+                      }
+                    >
+                      {colors.map((c) => (
+                        <option key={c} value={c}>
+                          {colorNames[c]}
+                        </option>
+                      ))}
+                    </select>
+                    {layers.length > 1 && (
+                      <button
+                        className="text-button"
+                        onClick={() =>
+                          setLayers((ls) => ls.filter((x) => x.id !== l.id))
+                        }
+                      >
+                        Rimuovi
+                      </button>
+                    )}
+                  </div>
+                  <Slider
+                    label="Volume dello strato"
+                    min={0}
+                    max={100}
+                    unit="%"
+                    value={Math.round(l.level * 100)}
+                    onChange={(v) => patchLayer(l.id, { level: v / 100 })}
+                  />
+                  <Slider
+                    label="Posizione (PAN)"
+                    min={-100}
+                    max={100}
+                    value={l.pan}
+                    disabled={!stereo}
+                    display={
+                      !stereo
+                        ? 'Mono'
+                        : l.pan === 0
+                          ? 'Centro'
+                          : (l.pan < 0 ? 'Sinistra ' : 'Destra ') +
+                            Math.abs(l.pan)
+                    }
+                    onChange={(pan) => patchLayer(l.id, { pan })}
+                  />
+                  <div className="pan-scale">
+                    Sinistra
+                    <button
+                      disabled={!stereo}
+                      onClick={() => patchLayer(l.id, { pan: 0 })}
+                    >
+                      Centra
+                    </button>
+                    Destra
+                  </div>
+                </div>
+              </div>
+            ))}
+            <p className="hint">
+              {stereo
+                ? 'Il PAN sposta un singolo strato tra sinistra e destra. A zero i due lati hanno lo stesso peso. In cuffia, prova a spostare il rosa a sinistra e il marrone a destra.'
+                : 'In mono i due lati suonano uguali. Per usare il PAN, attiva Stereo e alza l’ampiezza nei controlli avanzati.'}
+            </p>
+            <Slider
+              label="Volume generale"
+              value={settings.master * 100}
+              min={0}
+              max={100}
+              unit="%"
+              onChange={(v) => updateSettings({ master: v / 100 })}
+            />
+          </section>
+          <button
+            className="text-button expand"
+            aria-expanded={advanced}
+            onClick={() => setAdvanced(!advanced)}
+          >
+            {advanced
+              ? '− Nascondi controlli avanzati'
+              : '+ Avanzati · Filtri, equalizzatore e stereo'}
+          </button>{' '}
+          {advanced && (
+            <section className="card advanced">
+              <div className="section-title">
+                <div>
+                  <span className="kicker">CONTROLLI AVANZATI</span>
+                  <h2>Modella il mix</h2>
+                </div>
+                <button className="text-button" onClick={reset}>
+                  Ripristina
+                </button>
+              </div>
+              <Slider
+                label="Passa-alto"
+                hint="Attenua i bassi sotto questa frequenza. Alza il valore per ridurre il rombo."
+                value={settings.highpass}
+                min={20}
+                max={2000}
+                unit=" Hz"
+                onChange={(v) => updateSettings({ highpass: v })}
+              />
+              <Slider
+                label="Passa-basso"
+                hint="Attenua gli alti sopra questa frequenza. Abbassa il valore per smorzare il fruscio."
+                value={settings.lowpass}
+                min={1000}
+                max={20000}
+                unit=" Hz"
+                onChange={(v) => updateSettings({ lowpass: v })}
+              />
+              <Slider
+                label="Risonanza"
+                hint="Valori più alti mettono in risalto le frequenze vicine ai due tagli."
+                value={settings.resonance}
+                min={0.1}
+                max={2}
+                step={0.1}
+                unit=" Q"
+                onChange={(v) => updateSettings({ resonance: v })}
+              />
+              <div className="eq">
+                <h3>Equalizzatore a tre bande</h3>
+                <p className="hint">
+                  A zero il suono resta invariato. Aumenta i bassi per dare
+                  corpo, i medi per dare presenza o gli alti per aggiungere
+                  brillantezza.
+                </p>
+                {settings.eq.map((v, i) => (
+                  <Slider
+                    key={i}
+                    label={['Bassi', 'Medi', 'Alti'][i]}
+                    value={v}
+                    min={-12}
+                    max={12}
+                    unit=" dB"
+                    onChange={(n) =>
+                      updateSettings({
+                        eq: settings.eq.map((x, j) => (j === i ? n : x)) as [
+                          number,
+                          number,
+                          number,
+                        ],
+                      })
+                    }
+                  />
+                ))}
+              </div>
+              <label className="switchline">
+                Stereo{' '}
+                <input
+                  type="checkbox"
+                  checked={settings.stereo}
+                  onChange={(e) => updateSettings({ stereo: e.target.checked })}
+                />
+              </label>
+              <Slider
+                label="Ampiezza stereo"
+                disabled={!settings.stereo}
+                hint="A zero senti lo stesso suono da entrambi i lati. Aumenta il valore per separare i canali e rendere più evidente il PAN."
+                value={settings.stereoWidth}
+                min={0}
+                max={100}
+                unit="%"
+                onChange={(v) => updateSettings({ stereoWidth: v })}
+              />
+            </section>
+          )}
+          <section className="card night">
+            <span className="kicker">RIPRODUZIONE NOTTURNA</span>
+            <h2>Ascolto in loop</h2>
+            <p className="muted">
+              Prepara 90 secondi di audio da ripetere. Se cambi il mix, il loop
+              si ferma e va preparato di nuovo.
+            </p>
+            <div className="timer">
+              <b>Durata del loop notturno</b>
+              <div>
+                {[null, 30, 60, 120, 240, 480].map((t) => (
+                  <button
+                    key={String(t)}
+                    className={settings.timer === t ? 'selected' : ''}
+                    onClick={() => updateSettings({ timer: t })}
+                  >
+                    {t === 30 ? '30 min' : t ? `${t / 60}h` : 'Notte intera'}
+                  </button>
+                ))}
+              </div>
+              <Slider
+                label="Dissolvenza finale"
+                disabled={!settings.timer}
+                hint="Il volume cala negli ultimi minuti del timer. Con Notte intera il loop continua finché lo fermi."
+                value={settings.fade}
+                min={0}
+                max={60}
+                unit=" min"
+                onChange={(v) => updateSettings({ fade: v })}
+              />
+            </div>
+            <div className="night-row">
+              <button
+                className="primary"
+                disabled={rendering}
+                onClick={startNight}
+              >
+                {night
+                  ? 'Ferma loop'
+                  : rendering
+                    ? 'Preparazione…'
+                    : audioUrl
+                      ? 'Avvia loop'
+                      : 'Prepara loop'}
+              </button>
+              {audioUrl && (
+                <a
+                  className="secondary"
+                  href={audioUrl}
+                  download="rumore-notturno.wav"
+                >
+                  Esporta WAV
+                </a>
+              )}
+            </div>
+            <p className="hint">
+              Su iPhone, timer e dissolvenza a schermo bloccato non sono stati
+              verificati.
+            </p>
+          </section>
+          <section className="card tools">
+            <div className="section-title">
+              <div>
+                <span className="kicker">PRESET LOCALI</span>
+                <h2>Salva la tua notte</h2>
+              </div>
+              <button className="primary small" onClick={save}>
+                Salva preset
+              </button>
+            </div>
+            {presets.length > 0 && (
+              <select
+                onChange={(e) => {
+                  const p = presets[+e.target.value];
+                  if (p) {
+                    setLayers(p.layers);
+                    setSettings(p.settings);
+                  }
+                }}
+              >
+                <option>Ripristina un preset…</option>
+                {presets.map((p, i) => (
+                  <option key={i} value={i}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="actions">
+              <button className="secondary" onClick={exportJson}>
+                Esporta JSON
+              </button>
+              <label className="secondary">
+                Importa JSON
+                <input
+                  type="file"
+                  accept="application/json"
+                  onChange={importJson}
+                />
+              </label>
+            </div>
+          </section>
+        </div>
+      )}
+      <footer>
+        Audio generato localmente · nessun account · nessun analytics
+      </footer>
+      <audio
+        ref={audio}
+        src={audioUrl || undefined}
+        loop
+        onPlay={() => {
+          stopPreview();
+          setNight(true);
+          if ('mediaSession' in navigator)
+            navigator.mediaSession.metadata = new MediaMetadata({
+              title: 'Rumore personalizzato',
+              artist: 'Rumore bianco',
+            });
+        }}
+        onPause={() => setNight(false)}
+        onEmptied={() => setNight(false)}
+      />
+    </main>
+  );
 }
