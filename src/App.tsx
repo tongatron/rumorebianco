@@ -2,6 +2,7 @@ import workletUrl from './noise-worklet.ts?worker&url';
 import { useEffect, useRef, useState } from 'react';
 import { effectiveSlope, isCustom } from './audio';
 import { colorNames, defaults, defaultLayers } from './types';
+import { Install } from './InstallButton';
 import type { Color, Layer, Preset, Settings } from './types';
 
 const colors: Color[] = ['white', 'pink', 'brown', 'gray', 'blue', 'violet'];
@@ -81,6 +82,9 @@ export function App() {
   const previewNode = useRef<AudioWorkletNode | undefined>(undefined);
   const previewGain = useRef<GainNode | undefined>(undefined);
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [editFade, setEditFade] = useState(false);
+  // Read through a ref so changing the fade never restarts the countdown.
+  const fadeMinutes = useRef(20);
   const [busy, setBusy] = useState(false);
   const [rendering, setRendering] = useState(false);
   const audible = playing || night;
@@ -102,8 +106,8 @@ export function App() {
     const player = audio.current;
     if (!audible || settings.timer === null || !player) return;
     const initial = player.volume,
-      end = Date.now() + settings.timer * 60000,
-      fade = Math.min(settings.timer, settings.fade) * 60000;
+      minutes = settings.timer,
+      end = Date.now() + minutes * 60000;
     let tick: number | undefined;
     const update = () => {
       const left = end - Date.now();
@@ -115,7 +119,8 @@ export function App() {
         return;
       }
       setRemaining(left);
-      const level = left < fade ? left / fade : 1;
+      const fade = Math.min(minutes, fadeMinutes.current) * 60000,
+        level = left < fade ? left / fade : 1;
       if (night) player.volume = initial * level;
       else if (previewGain.current && ctx.current)
         previewGain.current.gain.setTargetAtTime(
@@ -136,7 +141,8 @@ export function App() {
       );
       setRemaining(null);
     };
-  }, [audible, night, settings.timer, settings.fade]);
+  }, [audible, night, settings.timer]);
+  fadeMinutes.current = settings.fade;
   const mixKey = JSON.stringify([
     layers,
     { ...settings, timer: null, fade: null },
@@ -377,6 +383,37 @@ export function App() {
               </button>
             ))}
           </div>
+          {settings.timer !== null && (
+            <>
+              <p className="fade-line">
+                {settings.fade
+                  ? `Dissolvenza negli ultimi ${Math.min(settings.timer, settings.fade)} min`
+                  : 'Senza dissolvenza'}
+                <button
+                  className="link-button"
+                  aria-expanded={editFade}
+                  onClick={() => setEditFade(!editFade)}
+                >
+                  {editFade ? 'Fatto' : 'Modifica'}
+                </button>
+              </p>
+              {editFade && (
+                <div role="group" aria-label="Durata della dissolvenza">
+                  {[0, 5, 10, 20, 30, 60].map((m) => (
+                    <button
+                      key={m}
+                      className={settings.fade === m ? 'selected' : ''}
+                      aria-pressed={settings.fade === m}
+                      disabled={m > settings.timer!}
+                      onClick={() => updateSettings({ fade: m })}
+                    >
+                      {m ? `${m} min` : 'No'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
       </section>
       {showControls && (
@@ -651,18 +688,6 @@ export function App() {
               Prepara 90 secondi di audio da ripetere. Se cambi il mix, il loop
               si ferma e va preparato di nuovo.
             </p>
-            <div className="timer">
-              <Slider
-                label="Dissolvenza finale"
-                disabled={!settings.timer}
-                hint="Il volume cala negli ultimi minuti del timer, scelto nella schermata principale. Senza timer il suono continua finché lo fermi."
-                value={settings.fade}
-                min={0}
-                max={60}
-                unit=" min"
-                onChange={(v) => updateSettings({ fade: v })}
-              />
-            </div>
             <div className="night-row">
               <button
                 className="primary"
@@ -736,6 +761,7 @@ export function App() {
           </section>
         </div>
       )}
+      <Install />
       <footer>
         Audio generato localmente · nessun account · nessun analytics
       </footer>

@@ -673,6 +673,57 @@ input:disabled {
 .hero-timer > div {
   justify-content: center;
 }
+.install-button {
+  align-self: center;
+  margin-bottom: 4px;
+}
+.install {
+  width: min(92vw, 380px);
+  max-height: 90svh;
+  overflow: auto;
+  padding: 22px;
+  color: inherit;
+  background: #17181d;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+  line-height: 1.5;
+}
+.install::backdrop {
+  background: #000b;
+}
+.install ol {
+  text-align: left;
+  padding-left: 22px;
+}
+.install li {
+  margin-bottom: 10px;
+}
+.install img {
+  width: min(100%, 240px);
+  border-radius: 12px;
+  image-rendering: pixelated;
+}
+.install a {
+  color: var(--accent2);
+  overflow-wrap: anywhere;
+}
+.install form {
+  margin-top: 12px;
+}
+.fade-line {
+  color: #aaaab4;
+  font-size: 13px;
+  margin: 10px 0 0;
+}
+.timer .link-button {
+  background: none;
+  border: 0;
+  color: var(--accent2);
+  font-size: 13px;
+  padding: 10px 8px;
+  text-decoration: underline;
+}
 .listen {
   margin-left: auto;
   margin-right: 6px;
