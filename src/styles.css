@@ -661,6 +661,18 @@ input:disabled {
     font-size: 21px;
   }
 }
+.hero-timer {
+  border-top: 0;
+  text-align: center;
+  position: relative;
+}
+.hero-timer > b {
+  color: #aaaab4;
+  font-variant-numeric: tabular-nums;
+}
+.hero-timer > div {
+  justify-content: center;
+}
 .listen {
   margin-left: auto;
   margin-right: 6px;

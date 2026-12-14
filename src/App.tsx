@@ -7,6 +7,11 @@ import type { Color, Layer, Preset, Settings } from './types';
 const colors: Color[] = ['white', 'pink', 'brown', 'gray', 'blue', 'violet'];
 const fmt = (n: number, u = '') =>
   `${Number.isInteger(n) ? n : n.toFixed(1)}${u}`;
+const clock = (ms: number) => {
+  const s = Math.ceil(ms / 1000),
+    two = (n: number) => String(n).padStart(2, '0');
+  return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+};
 function Slider({
   label,
   value,
@@ -74,6 +79,8 @@ export function App() {
   const audio = useRef<HTMLAudioElement>(null);
   const ctx = useRef<AudioContext | undefined>(undefined);
   const previewNode = useRef<AudioWorkletNode | undefined>(undefined);
+  const previewGain = useRef<GainNode | undefined>(undefined);
+  const [remaining, setRemaining] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [rendering, setRendering] = useState(false);
   const audible = playing || night;
@@ -90,24 +97,46 @@ export function App() {
     localStorage.setItem('rumore.layers', JSON.stringify(layers));
     localStorage.setItem('rumore.settings', JSON.stringify(settings));
   }, [layers, settings]);
+  // One countdown for both preview and night loop.
   useEffect(() => {
     const player = audio.current;
-    if (!night || settings.timer === null || !player) return;
+    if (!audible || settings.timer === null || !player) return;
     const initial = player.volume,
       end = Date.now() + settings.timer * 60000,
       fade = Math.min(settings.timer, settings.fade) * 60000;
-    const tick = window.setInterval(() => {
+    let tick: number | undefined;
+    const update = () => {
       const left = end - Date.now();
       if (left <= 0) {
-        player.pause();
         window.clearInterval(tick);
-      } else if (left < fade) player.volume = (initial * left) / fade;
-    }, 1000);
+        if (night) player.pause();
+        else stopPreview();
+        setStatus('Timer terminato');
+        return;
+      }
+      setRemaining(left);
+      const level = left < fade ? left / fade : 1;
+      if (night) player.volume = initial * level;
+      else if (previewGain.current && ctx.current)
+        previewGain.current.gain.setTargetAtTime(
+          level,
+          ctx.current.currentTime,
+          0.5,
+        );
+    };
+    tick = window.setInterval(update, 1000);
+    update();
     return () => {
       window.clearInterval(tick);
       player.volume = initial;
+      previewGain.current?.gain.setTargetAtTime(
+        1,
+        ctx.current?.currentTime ?? 0,
+        0.05,
+      );
+      setRemaining(null);
     };
-  }, [night, settings.timer, settings.fade]);
+  }, [audible, night, settings.timer, settings.fade]);
   const mixKey = JSON.stringify([
     layers,
     { ...settings, timer: null, fade: null },
@@ -133,6 +162,8 @@ export function App() {
     previewNode.current?.port.postMessage({ stop: true });
     previewNode.current?.disconnect();
     previewNode.current = undefined;
+    previewGain.current?.disconnect();
+    previewGain.current = undefined;
     setPlaying(false);
     setStatus('Anteprima pronta');
   };
@@ -154,7 +185,9 @@ export function App() {
         outputChannelCount: [2],
       });
       n.port.postMessage({ layers, settings });
-      n.connect(c.destination);
+      const gain = c.createGain();
+      n.connect(gain).connect(c.destination);
+      previewGain.current = gain;
       previewNode.current = n;
       setPlaying(true);
     } catch {
@@ -326,6 +359,25 @@ export function App() {
               ? 'Anteprima in riproduzione'
               : status}
         </p>
+        <div className="timer hero-timer">
+          <b>
+            {remaining !== null
+              ? `Si spegne tra ${clock(remaining)}`
+              : 'Timer'}
+          </b>
+          <div role="group" aria-label="Timer di spegnimento">
+            {[null, 30, 60, 120, 240, 480].map((t) => (
+              <button
+                key={String(t)}
+                className={settings.timer === t ? 'selected' : ''}
+                aria-pressed={settings.timer === t}
+                onClick={() => updateSettings({ timer: t })}
+              >
+                {t === null ? 'No' : t === 30 ? '30 min' : `${t / 60}h`}
+              </button>
+            ))}
+          </div>
+        </div>
       </section>
       {showControls && (
         <div className="controls" ref={controls}>
@@ -600,22 +652,10 @@ export function App() {
               si ferma e va preparato di nuovo.
             </p>
             <div className="timer">
-              <b>Durata del loop notturno</b>
-              <div>
-                {[null, 30, 60, 120, 240, 480].map((t) => (
-                  <button
-                    key={String(t)}
-                    className={settings.timer === t ? 'selected' : ''}
-                    onClick={() => updateSettings({ timer: t })}
-                  >
-                    {t === 30 ? '30 min' : t ? `${t / 60}h` : 'Notte intera'}
-                  </button>
-                ))}
-              </div>
               <Slider
                 label="Dissolvenza finale"
                 disabled={!settings.timer}
-                hint="Il volume cala negli ultimi minuti del timer. Con Notte intera il loop continua finché lo fermi."
+                hint="Il volume cala negli ultimi minuti del timer, scelto nella schermata principale. Senza timer il suono continua finché lo fermi."
                 value={settings.fade}
                 min={0}
                 max={60}

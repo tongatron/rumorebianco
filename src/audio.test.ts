@@ -20,6 +20,32 @@ describe('audio model', () => {
   });
 });
 
+describe('seamless loop', () => {
+  const rate = 8000;
+  const wav = new DataView(renderWav(defaultLayers, defaults, 6, rate));
+  const frames = 6 * rate;
+  const left = (i: number) =>
+    wav.getInt16(44 + ((i + frames) % frames) * 4, true);
+  const rms = (from: number, length: number) => {
+    let sum = 0;
+    for (let i = from; i < from + length; i++) sum += left(i) ** 2;
+    return Math.sqrt(sum / length);
+  };
+  it('keeps the same loudness across the repeat point', () => {
+    const body = rms(rate * 3, rate);
+    for (let from = -rate / 2; from < rate * 2.5; from += rate / 10) {
+      expect(rms(from, rate / 10) / body).toBeGreaterThan(0.6);
+      expect(rms(from, rate / 10) / body).toBeLessThan(1.5);
+    }
+  });
+  it('has no click where the end meets the start', () => {
+    let largest = 0;
+    for (let i = 1; i < frames; i++)
+      largest = Math.max(largest, Math.abs(left(i) - left(i - 1)));
+    expect(Math.abs(left(0) - left(frames - 1))).toBeLessThanOrEqual(largest);
+  });
+});
+
 describe('stereo mix', () => {
   function power(pan: number, stereo = true, width = 100) {
     const wav = new DataView(

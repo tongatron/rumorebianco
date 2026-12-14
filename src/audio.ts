@@ -150,15 +150,23 @@ export function renderWav(
     data = new Float32Array(frames * 2);
   const mix = new NoiseMix(sampleRate);
   mix.update(layers, settings);
+  // Let gain ramps and filters settle before recording.
+  for (let i = 0; i < sampleRate; i++) mix.next();
   for (let i = 0; i < frames; i++) {
     mix.next();
-    const fade = Math.min(
-      1,
-      i / (sampleRate * 0.08),
-      (frames - i) / (sampleRate * 0.08),
-    );
-    data[i * 2] = mix.left * fade;
-    data[i * 2 + 1] = mix.right * fade;
+    data[i * 2] = mix.left;
+    data[i * 2 + 1] = mix.right;
+  }
+  // The file repeats: blend what would follow the end into the start,
+  // with equal power so loudness stays constant for uncorrelated noise.
+  const overlap = Math.min(sampleRate * 2, frames >> 1);
+  for (let i = 0; i < overlap; i++) {
+    mix.next();
+    const angle = ((i / overlap) * Math.PI) / 2,
+      head = Math.sin(angle),
+      tail = Math.cos(angle);
+    data[i * 2] = data[i * 2] * head + mix.left * tail;
+    data[i * 2 + 1] = data[i * 2 + 1] * head + mix.right * tail;
   }
   const bytes = new ArrayBuffer(44 + data.length * 2),
     view = new DataView(bytes);
