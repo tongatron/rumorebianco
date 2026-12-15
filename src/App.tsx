@@ -1,6 +1,6 @@
 import workletUrl from './noise-worklet.ts?worker&url';
 import { useEffect, useRef, useState } from 'react';
-import { effectiveSlope, isCustom, volumeGain } from './audio';
+import { effectiveSlope, isCustom, scaleWav, volumeGain } from './audio';
 import { platformOf } from './install';
 import { colorNames, defaults, defaultLayers } from './types';
 import { Install } from './InstallButton';
@@ -83,8 +83,10 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const [night, setNight] = useState(false);
   const [status, setStatus] = useState('Pronto');
-  const [loop, setLoop] = useState({ url: '', key: '' });
-  const audioUrl = loop.url;
+  const [loop, setLoop] = useState<{ data?: ArrayBuffer; key: string }>({
+    key: '',
+  });
+  const [audioUrl, setAudioUrl] = useState('');
   const [presets, setPresets] = useState<Preset[]>(() =>
     JSON.parse(localStorage.getItem('rumore.presets') || '[]'),
   );
@@ -161,11 +163,19 @@ export function App() {
     if (audio.current)
       audio.current.volume = baseVolume.current * fadeLevel.current;
   }, [settings.volume]);
-  // The loop is rendered at full level when the player can set the volume.
-  const loopSettings = {
-    ...settings,
-    volume: liveVolume ? 1 : settings.volume,
-  };
+  // Always rendered at full level: volume is applied afterwards.
+  const loopSettings = { ...settings, volume: 1 };
+  // Where the player cannot set the volume it is written into the samples.
+  const bakedGain = liveVolume ? 1 : volumeGain(settings.volume);
+  useEffect(() => {
+    const { data } = loop;
+    if (!data) return;
+    const wait = window.setTimeout(() => {
+      const wav = bakedGain === 1 ? data : scaleWav(data, bakedGain);
+      setAudioUrl(URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })));
+    }, 100);
+    return () => window.clearTimeout(wait);
+  }, [loop, bakedGain]);
   const mixKey = JSON.stringify([
     layers,
     { ...loopSettings, timer: null, fade: null },
@@ -178,10 +188,7 @@ export function App() {
         type: 'module',
       });
       worker.onmessage = (e) => {
-        setLoop({
-          url: URL.createObjectURL(new Blob([e.data], { type: 'audio/wav' })),
-          key: mixKey,
-        });
+        setLoop({ data: e.data, key: mixKey });
         worker?.terminate();
       };
       worker.onerror = () => setStatus('Preparazione audio non riuscita');
@@ -407,7 +414,7 @@ export function App() {
             hint={
               liveVolume
                 ? undefined
-                : 'Il nuovo volume si sente dopo qualche istante. Per regolarlo al volo usa i tasti del telefono.'
+                : 'Puoi usare anche i tasti del telefono.'
             }
             onChange={(v) => updateSettings({ volume: v / 100 })}
           />

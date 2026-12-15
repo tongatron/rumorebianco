@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colorForSlope, effectiveSlope, renderWav, volumeGain } from './audio';
+import { colorForSlope, effectiveSlope, renderWav, scaleWav, volumeGain } from './audio';
 import { defaultLayers, defaults } from './types';
 describe('audio model', () => {
   it('maps colors and custom slopes', () => {
@@ -43,6 +43,18 @@ describe('seamless loop', () => {
     for (let i = 1; i < frames; i++)
       largest = Math.max(largest, Math.abs(left(i) - left(i - 1)));
     expect(Math.abs(left(0) - left(frames - 1))).toBeLessThanOrEqual(largest);
+  });
+});
+
+describe('volume applied to a finished loop', () => {
+  it('scales the samples and leaves header and original alone', () => {
+    const wav = renderWav(defaultLayers, defaults, 1, 8000);
+    const quiet = scaleWav(wav, 0.25);
+    const peak = (b: ArrayBuffer) =>
+      new Int16Array(b, 44).reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    expect(peak(quiet) / peak(wav)).toBeCloseTo(0.25, 2);
+    expect(new Uint8Array(quiet, 0, 44)).toEqual(new Uint8Array(wav, 0, 44));
+    expect(peak(wav)).toBeGreaterThan(1000);
   });
 });
 

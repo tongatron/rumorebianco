@@ -140,6 +140,15 @@ export class NoiseMix {
   }
 }
 
+// Lowers a finished WAV without synthesising it again (44-byte header, PCM16).
+export function scaleWav(wav: ArrayBuffer, gain: number): ArrayBuffer {
+  const copy = wav.slice(0),
+    samples = new Int16Array(copy, 44);
+  for (let i = 0; i < samples.length; i++)
+    samples[i] = Math.round(samples[i] * gain);
+  return copy;
+}
+
 export function renderWav(
   layers: Layer[],
   settings: Settings,
