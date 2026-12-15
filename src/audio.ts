@@ -85,7 +85,7 @@ export class NoiseMix {
   left = 0;
   right = 0;
   update(layers: Layer[], s: Settings) {
-    this.targetGain = volumeGain(s.master) * 0.42;
+    this.targetGain = volumeGain(s.volume) * 0.42;
     this.width = s.stereo ? s.stereoWidth / 100 : 0;
     this.tracks = layers.map((target) => {
       const tone = effectiveSlope(target.color, s.spectralSlope);

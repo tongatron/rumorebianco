@@ -1,6 +1,7 @@
 import workletUrl from './noise-worklet.ts?worker&url';
 import { useEffect, useRef, useState } from 'react';
-import { effectiveSlope, isCustom } from './audio';
+import { effectiveSlope, isCustom, volumeGain } from './audio';
+import { platformOf } from './install';
 import { colorNames, defaults, defaultLayers } from './types';
 import { Install } from './InstallButton';
 import type { Color, Layer, Preset, Settings } from './types';
@@ -13,6 +14,15 @@ const clock = (ms: number) => {
     two = (n: number) => String(n).padStart(2, '0');
   return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 };
+// iOS ignores the volume of an <audio> element: there it must be rendered in.
+const liveVolume = (() => {
+  const probe = document.createElement('audio');
+  probe.volume = 0.5;
+  return (
+    probe.volume === 0.5 &&
+    platformOf(navigator.userAgent, navigator.maxTouchPoints) !== 'ios'
+  );
+})();
 function Slider({
   label,
   value,
@@ -72,8 +82,9 @@ export function App() {
   const [showControls, setShowControls] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [night, setNight] = useState(false);
-  const [status, setStatus] = useState('Anteprima pronta');
-  const [audioUrl, setAudioUrl] = useState('');
+  const [status, setStatus] = useState('Pronto');
+  const [loop, setLoop] = useState({ url: '', key: '' });
+  const audioUrl = loop.url;
   const [presets, setPresets] = useState<Preset[]>(() =>
     JSON.parse(localStorage.getItem('rumore.presets') || '[]'),
   );
@@ -85,8 +96,9 @@ export function App() {
   const [editFade, setEditFade] = useState(false);
   // Read through a ref so changing the fade never restarts the countdown.
   const fadeMinutes = useRef(20);
+  const fadeLevel = useRef(1);
+  const baseVolume = useRef(1);
   const [busy, setBusy] = useState(false);
-  const [rendering, setRendering] = useState(false);
   const audible = playing || night;
   const stereo = settings.stereo && settings.stereoWidth > 0;
   const patchLayer = (id: number, patch: Partial<Layer>) =>
@@ -105,8 +117,7 @@ export function App() {
   useEffect(() => {
     const player = audio.current;
     if (!audible || settings.timer === null || !player) return;
-    const initial = player.volume,
-      minutes = settings.timer,
+    const minutes = settings.timer,
       end = Date.now() + minutes * 60000;
     let tick: number | undefined;
     const update = () => {
@@ -121,7 +132,8 @@ export function App() {
       setRemaining(left);
       const fade = Math.min(minutes, fadeMinutes.current) * 60000,
         level = left < fade ? left / fade : 1;
-      if (night) player.volume = initial * level;
+      fadeLevel.current = level;
+      if (night) player.volume = baseVolume.current * level;
       else if (previewGain.current && ctx.current)
         previewGain.current.gain.setTargetAtTime(
           level,
@@ -133,7 +145,8 @@ export function App() {
     update();
     return () => {
       window.clearInterval(tick);
-      player.volume = initial;
+      fadeLevel.current = 1;
+      player.volume = baseVolume.current;
       previewGain.current?.gain.setTargetAtTime(
         1,
         ctx.current?.currentTime ?? 0,
@@ -143,14 +156,41 @@ export function App() {
     };
   }, [audible, night, settings.timer]);
   fadeMinutes.current = settings.fade;
+  useEffect(() => {
+    baseVolume.current = liveVolume ? volumeGain(settings.volume) : 1;
+    if (audio.current)
+      audio.current.volume = baseVolume.current * fadeLevel.current;
+  }, [settings.volume]);
+  // The loop is rendered at full level when the player can set the volume.
+  const loopSettings = {
+    ...settings,
+    volume: liveVolume ? 1 : settings.volume,
+  };
   const mixKey = JSON.stringify([
     layers,
-    { ...settings, timer: null, fade: null },
+    { ...loopSettings, timer: null, fade: null },
   ]);
+  const rendering = loop.key !== mixKey;
   useEffect(() => {
-    setAudioUrl('');
-    setRendering(false);
-    return () => worker.current?.terminate();
+    let worker: Worker | undefined;
+    const wait = window.setTimeout(() => {
+      worker = new Worker(new URL('./render.worker.ts', import.meta.url), {
+        type: 'module',
+      });
+      worker.onmessage = (e) => {
+        setLoop({
+          url: URL.createObjectURL(new Blob([e.data], { type: 'audio/wav' })),
+          key: mixKey,
+        });
+        worker?.terminate();
+      };
+      worker.onerror = () => setStatus('Preparazione audio non riuscita');
+      worker.postMessage({ layers, settings: loopSettings, seconds: 90 });
+    }, 400);
+    return () => {
+      window.clearTimeout(wait);
+      worker?.terminate();
+    };
   }, [mixKey]);
   useEffect(
     () => () => {
@@ -158,7 +198,6 @@ export function App() {
     },
     [audioUrl],
   );
-  const worker = useRef<Worker | null>(null);
   useEffect(() => {
     if (playing) previewNode.current?.port.postMessage({ layers, settings });
   }, [layers, settings, playing]);
@@ -171,7 +210,7 @@ export function App() {
     previewGain.current?.disconnect();
     previewGain.current = undefined;
     setPlaying(false);
-    setStatus('Anteprima pronta');
+    setStatus('Pronto');
   };
   const preview = async () => {
     if (night) {
@@ -202,37 +241,25 @@ export function App() {
       setBusy(false);
     }
   };
-  const startNight = async () => {
+  const playLoop = () => {
+    audio.current?.play().catch(() => {
+      setNight(false);
+      setStatus('Tocca di nuovo per avviare');
+    });
+  };
+  useEffect(() => {
+    if (night && audioUrl) playLoop();
+  }, [audioUrl]);
+  // Called straight from the tap: iOS only starts audio inside a gesture.
+  const startNight = () => {
     if (night) {
+      setNight(false);
       audio.current?.pause();
       return;
     }
-    if (!audioUrl) {
-      setRendering(true);
-      const w = (worker.current = new Worker(
-        new URL('./render.worker.ts', import.meta.url),
-        { type: 'module' },
-      ));
-      w.onmessage = (e) => {
-        setAudioUrl(
-          URL.createObjectURL(new Blob([e.data], { type: 'audio/wav' })),
-        );
-        setRendering(false);
-        w.terminate();
-      };
-      w.onerror = () => {
-        setStatus('Preparazione WAV non riuscita');
-        setRendering(false);
-        w.terminate();
-      };
-      w.postMessage({ layers, settings, seconds: 90 });
-      return;
-    }
-    try {
-      await audio.current?.play();
-    } catch {
-      setStatus('Tocca di nuovo Avvia per riprovare');
-    }
+    stopPreview();
+    setNight(true);
+    playLoop();
   };
   const save = () => {
     const name = prompt('Nome del preset', 'Notte morbida');
@@ -299,7 +326,7 @@ export function App() {
         </div>
         {showControls && (
           <button className="icon listen" disabled={busy} onClick={preview}>
-            {audible ? '■ Ferma' : '▶ Ascolta'}
+            {audible ? '■ Ferma' : '▶ Anteprima'}
           </button>
         )}
         <button
@@ -316,15 +343,15 @@ export function App() {
       </header>
       <section className="hero">
         <button
-          disabled={busy}
-          onClick={preview}
+          disabled={busy || (!playing && !audioUrl)}
+          onClick={playing ? preview : startNight}
           className={`orb ${active.color} ${audible ? 'pulse' : ''}`}
           aria-label={
             night
               ? 'Ferma riproduzione notturna'
               : playing
                 ? 'Ferma anteprima'
-                : 'Avvia anteprima'
+                : 'Avvia riproduzione notturna'
           }
         >
           <svg
@@ -360,11 +387,30 @@ export function App() {
         </div>
         <p role="status" className="muted">
           {night
-            ? 'Riproduzione notturna'
+            ? rendering
+              ? 'Aggiorno il suono…'
+              : 'Riproduzione notturna'
             : playing
               ? 'Anteprima in riproduzione'
-              : status}
+              : audioUrl
+                ? status
+                : 'Preparazione…'}
         </p>
+        <div className="hero-volume">
+          <Slider
+            label="Volume"
+            value={Math.round(settings.volume * 100)}
+            min={0}
+            max={100}
+            unit="%"
+            hint={
+              liveVolume
+                ? undefined
+                : 'Il nuovo volume si sente dopo qualche istante. Per regolarlo al volo usa i tasti del telefono.'
+            }
+            onChange={(v) => updateSettings({ volume: v / 100 })}
+          />
+        </div>
         <div className="timer hero-timer">
           <b>
             {remaining !== null
@@ -577,14 +623,6 @@ export function App() {
                 ? 'Il PAN sposta un singolo strato tra sinistra e destra. A zero i due lati hanno lo stesso peso. In cuffia, prova a spostare il rosa a sinistra e il marrone a destra.'
                 : 'In mono i due lati suonano uguali. Per usare il PAN, attiva Stereo e alza l’ampiezza nei controlli avanzati.'}
             </p>
-            <Slider
-              label="Volume generale"
-              value={settings.master * 100}
-              min={0}
-              max={100}
-              unit="%"
-              onChange={(v) => updateSettings({ master: v / 100 })}
-            />
           </section>
           <button
             className="text-button expand"
@@ -685,24 +723,19 @@ export function App() {
             <span className="kicker">RIPRODUZIONE NOTTURNA</span>
             <h2>Ascolto in loop</h2>
             <p className="muted">
-              Prepara 90 secondi di audio da ripetere. Se cambi il mix, il loop
-              si ferma e va preparato di nuovo.
+              Ripete 90 secondi di audio, anche a schermo bloccato. Parte anche
+              dal tasto grande. L’anteprima in alto serve solo a provare il mix:
+              il telefono può fermarla.
             </p>
             <div className="night-row">
               <button
                 className="primary"
-                disabled={rendering}
+                disabled={!audioUrl}
                 onClick={startNight}
               >
-                {night
-                  ? 'Ferma loop'
-                  : rendering
-                    ? 'Preparazione…'
-                    : audioUrl
-                      ? 'Avvia loop'
-                      : 'Prepara loop'}
+                {night ? 'Ferma loop' : audioUrl ? 'Avvia loop' : 'Preparazione…'}
               </button>
-              {audioUrl && (
+              {audioUrl && !rendering && (
                 <a
                   className="secondary"
                   href={audioUrl}
@@ -733,7 +766,7 @@ export function App() {
                   const p = presets[+e.target.value];
                   if (p) {
                     setLayers(p.layers);
-                    setSettings(p.settings);
+                    setSettings({ ...defaults, ...p.settings });
                   }
                 }}
               >
@@ -779,7 +812,6 @@ export function App() {
             });
         }}
         onPause={() => setNight(false)}
-        onEmptied={() => setNight(false)}
       />
     </main>
   );
