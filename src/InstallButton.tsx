@@ -73,12 +73,15 @@ export function Install() {
 
   return (
     <>
-      <button
-        className="text-button install-button"
-        onClick={() => dialog.current?.showModal()}
-      >
-        Installa App PWA sul telefono
-      </button>
+      {/* Phones only get the guide, once, on the first visit. */}
+      {!mobile && (
+        <button
+          className="text-button install-button"
+          onClick={() => dialog.current?.showModal()}
+        >
+          Installa App PWA sul telefono
+        </button>
+      )}
       <dialog
         ref={dialog}
         className="install"

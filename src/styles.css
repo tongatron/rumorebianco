@@ -677,7 +677,7 @@ input:disabled {
   align-self: center;
   margin-top: 8px;
 }
-.install + .hero {
+.install-button + .install + .hero {
   padding-top: 36px;
 }
 .install h3 {
