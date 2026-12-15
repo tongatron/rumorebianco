@@ -341,6 +341,7 @@ export function App() {
           {showControls ? 'Chiudi' : 'Controlli'}
         </button>
       </header>
+      <Install />
       <section className="hero">
         <button
           disabled={busy || (!playing && !audioUrl)}
@@ -794,7 +795,6 @@ export function App() {
           </section>
         </div>
       )}
-      <Install />
       <footer>
         Audio generato localmente · nessun account · nessun analytics
       </footer>

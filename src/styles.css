@@ -675,7 +675,15 @@ input:disabled {
 }
 .install-button {
   align-self: center;
-  margin-bottom: 4px;
+  margin-top: 8px;
+}
+.install + .hero {
+  padding-top: 36px;
+}
+.install h3 {
+  font-size: 15px;
+  text-align: left;
+  margin: 16px 0 0;
 }
 .install {
   width: min(92vw, 380px);

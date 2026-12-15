@@ -36,13 +36,40 @@ export function Install() {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, [mobile]);
 
-  if (installed()) return null;
-
   const install = async () => {
     await deferred?.prompt();
     deferred = null;
     dialog.current?.close();
   };
+
+  const ios = (
+    <section key="ios">
+      <h3>iPhone e iPad (Safari)</h3>
+      <ol>
+        <li>Apri il link in Safari.</li>
+        <li>
+          Tocca <b>Condividi</b> (il quadrato con la freccia in su).
+        </li>
+        <li>
+          Scegli <b>Aggiungi alla schermata Home</b>, poi <b>Aggiungi</b>.
+        </li>
+      </ol>
+    </section>
+  );
+  const android = (
+    <section key="android">
+      <h3>Android (Chrome)</h3>
+      <ol>
+        <li>Apri il link in Chrome.</li>
+        <li>
+          Tocca il menu <b>⋮</b> in alto a destra.
+        </li>
+        <li>
+          Scegli <b>Installa app</b> o <b>Aggiungi a schermata Home</b>.
+        </li>
+      </ol>
+    </section>
+  );
 
   return (
     <>
@@ -50,7 +77,7 @@ export function Install() {
         className="text-button install-button"
         onClick={() => dialog.current?.showModal()}
       >
-        Installa sul tuo telefono
+        Installa App PWA sul telefono
       </button>
       <dialog
         ref={dialog}
@@ -58,54 +85,28 @@ export function Install() {
         aria-labelledby="install-title"
         onClose={() => localStorage.setItem(SEEN, '1')}
       >
-        <h2 id="install-title">Installa sul tuo telefono</h2>
-        {platform === 'ios' && (
-          <ol>
-            <li>Apri questa pagina in Safari.</li>
-            <li>
-              Tocca <b>Condividi</b> (il quadrato con la freccia in su).
-            </li>
-            <li>
-              Scegli <b>Aggiungi alla schermata Home</b>, poi <b>Aggiungi</b>.
-            </li>
-          </ol>
-        )}
-        {platform === 'android' && (
-          <>
-            <ol>
-              <li>Apri questa pagina in Chrome.</li>
-              <li>
-                Tocca il menu <b>⋮</b> in alto a destra.
-              </li>
-              <li>
-                Scegli <b>Installa app</b> o <b>Aggiungi a schermata Home</b>.
-              </li>
-            </ol>
-            {deferred && (
-              <button className="primary" onClick={install}>
-                Installa ora
-              </button>
-            )}
-          </>
-        )}
+        <h2 id="install-title">Installa App PWA sul telefono</h2>
+        <p>
+          {mobile
+            ? 'Per un altro telefono, fai inquadrare questo codice.'
+            : 'Inquadra il codice con la fotocamera del telefono.'}
+        </p>
+        <img src={qrImage} alt={`Codice QR per aprire ${APP_URL}`} />
+        <p>
+          <a href={APP_URL}>{APP_URL}</a>
+        </p>
         {mobile && !window.isSecureContext && (
           <p>
             Questa connessione non è protetta.{' '}
             <a href={APP_URL}>Apri la versione sicura</a> prima di installare.
           </p>
         )}
-        {!mobile && (
-          <>
-            <p>Inquadra il codice con la fotocamera del telefono.</p>
-            <img src={qrImage} alt={`Codice QR per aprire ${APP_URL}`} />
-            <p>
-              <a href={APP_URL}>{APP_URL}</a>
-            </p>
-            <p className="hint">
-              Sul telefono troverai le istruzioni per aggiungere l’app alla
-              schermata Home.
-            </p>
-          </>
+        {/* The system in use comes first. */}
+        {(platform === 'android' ? [android, ios] : [ios, android])}
+        {deferred && (
+          <button className="primary" onClick={install}>
+            Installa ora
+          </button>
         )}
         <form method="dialog">
           <button className="secondary">Chiudi</button>
