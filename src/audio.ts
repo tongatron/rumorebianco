@@ -149,6 +149,19 @@ export function scaleWav(wav: ArrayBuffer, gain: number): ArrayBuffer {
   return copy;
 }
 
+// iOS leaves a short gap each time a file repeats, so the player gets a long one.
+// The repeats reference the same data instead of copying it.
+export function longWav(wav: ArrayBuffer, times: number): Blob {
+  const header = wav.slice(0, 44),
+    samples = new Blob([new Uint8Array(wav, 44)]),
+    view = new DataView(header);
+  view.setUint32(4, 36 + samples.size * times, true);
+  view.setUint32(40, samples.size * times, true);
+  return new Blob([header, ...Array<Blob>(times).fill(samples)], {
+    type: 'audio/wav',
+  });
+}
+
 export function renderWav(
   layers: Layer[],
   settings: Settings,

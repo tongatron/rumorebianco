@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colorForSlope, effectiveSlope, renderWav, scaleWav, volumeGain } from './audio';
+import { colorForSlope, effectiveSlope, longWav, renderWav, scaleWav, volumeGain } from './audio';
 import { defaultLayers, defaults } from './types';
 describe('audio model', () => {
   it('maps colors and custom slopes', () => {
@@ -55,6 +55,20 @@ describe('volume applied to a finished loop', () => {
     expect(peak(quiet) / peak(wav)).toBeCloseTo(0.25, 2);
     expect(new Uint8Array(quiet, 0, 44)).toEqual(new Uint8Array(wav, 0, 44));
     expect(peak(wav)).toBeGreaterThan(1000);
+  });
+});
+
+describe('long file for the player', () => {
+  it('repeats the loop with a matching header', async () => {
+    const wav = renderWav(defaultLayers, defaults, 1, 8000);
+    const long = await longWav(wav, 3).arrayBuffer();
+    const size = wav.byteLength - 44;
+    expect(long.byteLength).toBe(44 + size * 3);
+    expect(new DataView(long).getUint32(40, true)).toBe(size * 3);
+    expect(new DataView(long).getUint32(4, true)).toBe(36 + size * 3);
+    expect(new Uint8Array(long, 44 + size * 2)).toEqual(
+      new Uint8Array(wav, 44),
+    );
   });
 });
 

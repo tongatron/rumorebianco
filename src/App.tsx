@@ -1,6 +1,6 @@
 import workletUrl from './noise-worklet.ts?worker&url';
 import { useEffect, useRef, useState } from 'react';
-import { effectiveSlope, isCustom, scaleWav, volumeGain } from './audio';
+import { effectiveSlope, isCustom, longWav, scaleWav, volumeGain } from './audio';
 import { platformOf } from './install';
 import { colorNames, defaults, defaultLayers } from './types';
 import { Install } from './InstallButton';
@@ -23,6 +23,8 @@ const liveVolume = (() => {
     platformOf(navigator.userAgent, navigator.maxTouchPoints) !== 'ios'
   );
 })();
+// 40 repeats of 90 seconds: the player starts over once an hour.
+const REPEATS = 40;
 function Slider({
   label,
   value,
@@ -87,6 +89,7 @@ export function App() {
     key: '',
   });
   const [audioUrl, setAudioUrl] = useState('');
+  const [exportUrl, setExportUrl] = useState('');
   const [presets, setPresets] = useState<Preset[]>(() =>
     JSON.parse(localStorage.getItem('rumore.presets') || '[]'),
   );
@@ -172,7 +175,8 @@ export function App() {
     if (!data) return;
     const wait = window.setTimeout(() => {
       const wav = bakedGain === 1 ? data : scaleWav(data, bakedGain);
-      setAudioUrl(URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })));
+      setAudioUrl(URL.createObjectURL(longWav(wav, REPEATS)));
+      setExportUrl(URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })));
     }, 100);
     return () => window.clearTimeout(wait);
   }, [loop, bakedGain]);
@@ -199,6 +203,12 @@ export function App() {
       worker?.terminate();
     };
   }, [mixKey]);
+  useEffect(
+    () => () => {
+      if (exportUrl) URL.revokeObjectURL(exportUrl);
+    },
+    [exportUrl],
+  );
   useEffect(
     () => () => {
       if (audioUrl) URL.revokeObjectURL(audioUrl);
@@ -746,7 +756,7 @@ export function App() {
               {audioUrl && !rendering && (
                 <a
                   className="secondary"
-                  href={audioUrl}
+                  href={exportUrl}
                   download="rumore-notturno.wav"
                 >
                   Esporta WAV

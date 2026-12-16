@@ -12,7 +12,7 @@ npm run build
 npm run preview
 ```
 
-L'app separa l'anteprima Web Audio dal player notturno. L'anteprima usa un generatore continuo in AudioWorklet: non è un campione loopato e i cambi di colore, pendenza, layer e volume vengono inviati al generatore con una transizione morbida, senza riavviare il flusso. Il Worker genera inoltre localmente un WAV stereo di 90 secondi con giunzione morbida, che viene riprodotto da `<audio>` e può essere esportato. Le modifiche a mix, filtri ed EQ richiedono un nuovo render del file notturno. Il volume si regola dalla schermata principale, parte dal massimo e non c'è autoplay.
+L'app separa l'anteprima Web Audio dal player notturno. L'anteprima usa un generatore continuo in AudioWorklet: non è un campione loopato e i cambi di colore, pendenza, layer e volume vengono inviati al generatore con una transizione morbida, senza riavviare il flusso. Il Worker genera inoltre localmente un WAV stereo di 90 secondi con giunzione morbida, che può essere esportato. A `<audio>` viene dato lo stesso audio ripetuto per un’ora, perché su iPhone ogni ripartenza del file lascia un breve stacco. Le modifiche a mix, filtri ed EQ richiedono un nuovo render del file notturno. Il volume si regola dalla schermata principale, parte dal massimo e non c'è autoplay.
 
 Il volume master usa una curva percettiva esponenziale: l'1% non è l'1% della potenza precedente, ma viene attenuato molto di più per rendere utilizzabile la zona dei bassi volumi.
 
